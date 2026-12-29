@@ -44,6 +44,8 @@ jobs:
         uses: astral-sh/setup-uv@v6
         with:
           version: latest
+          # The locked pydantic-core has no Python 3.14 support.
+          python-version: "3.13"
 
       - name: Install dependencies
         run: uv sync --extra test
