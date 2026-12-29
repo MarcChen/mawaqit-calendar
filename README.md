@@ -42,11 +42,13 @@ The refresh workflow is the active calendar operation. It is read-only by defaul
 
 ```bash
 uv run python -m scripts.refresh_prayer_times --all --no-remote
-uv run python -m scripts.refresh_prayer_times --all --no-remote \
-  --execute --confirmation REFRESH-ALL
+uv run python -m scripts.refresh_prayer_times --all \
+  --execute --confirm-token REFRESH-ALL
 ```
 
-The refresh workflow runs once per year, on January 1. It is dry-run by default. To enable live scheduled writes, set the `ENABLE_CALENDAR_WRITES` repository variable to `true` and provide the `GOOGLE_TOKEN_JSON` repository secret. A maintainer can also run it manually with `execute=true` and confirmation `REFRESH-ALL`.
+The scheduled workflow runs once per year, on December 14. It fills the coming January by copying the current January's times from Google Calendar (`scripts.fill_provisional_january`). These events are titled "(provisional)"; the fill only inserts missing events and never deletes or overwrites any. It covers January only, so the rest of the year still needs real times. To enable live scheduled writes, set the `ENABLE_CALENDAR_WRITES` repository variable to `true` and provide the `GOOGLE_TOKEN_JSON` repository secret. To run it manually, use `execute=true` and confirmation `FILL-JANUARY`.
+
+The full-year Mawaqit refresh is manual only (`mode=mawaqit-refresh`, confirmation `REFRESH-ALL`). It currently fails because Mawaqit no longer publishes the `confData` block it reads. Its event IDs match the provisional ones, so a future import of real times replaces them.
 
 If Google returns `invalid_grant`, reauthorize locally:
 
@@ -59,7 +61,7 @@ The command opens the OAuth consent flow, backs up the old token under `data/oau
 
 Google OAuth scopes are per capability, not per calendar: no scope exists that grants access to a single calendar ID. To hard-limit a credential to one calendar, use a dedicated Google account or a service account and share only that calendar with it.
 
-Each run replaces the full calendar year that Mawaqit publishes. Mawaqit supplies one year at a time, so the refresh never fabricates or requires unavailable next-year prayer dates; a run can be repeated safely at any point in the year.
+Each Mawaqit refresh replaces the full calendar year that Mawaqit publishes. Mawaqit supplies one year at a time, so apart from the provisional January fill, no next-year prayer dates are made up; a refresh can be repeated safely at any point in the year.
 
 ## 🗓️ Roadmap to v1.0.0
 
