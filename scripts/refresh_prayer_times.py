@@ -6,6 +6,7 @@
 #   "google-auth-httplib2",
 #   "google-auth-oauthlib",
 #   "icalendar>=6.3.1",
+#   "playwright>=1.66.1",
 #   "pydantic",
 # ]
 # ///
@@ -23,6 +24,7 @@ from src.calendar.refresh_service import (
     build_all_refresh_plans,
     build_refresh_plan,
 )
+from src.scrapers.calendar_validation import MawaqitDataError
 
 
 def _parse_args() -> argparse.Namespace:
@@ -55,6 +57,11 @@ def _parse_args() -> argparse.Namespace:
         default="",
         help="Required with --execute; use REFRESH-<slug> or REFRESH-ALL.",
     )
+    parser.add_argument(
+        "--year",
+        type=int,
+        help="Year the Mawaqit calendar must match (default: the current year).",
+    )
     parser.add_argument("--registry", type=Path, default=DEFAULT_REGISTRY_PATH)
     parser.add_argument("--plan", type=Path, default=DEFAULT_PLAN_PATH)
     return parser.parse_args()
@@ -69,23 +76,29 @@ def main() -> int:
         print("--execute cannot be combined with --no-remote.", file=sys.stderr)
         return 2
 
-    if args.all:
-        output = build_all_refresh_plans(
-            registry_path=args.registry,
-            plan_path=args.plan,
-            use_remote=not args.no_remote,
-            execute=args.execute,
-            confirmation_token=args.confirm_token,
-        )
-    else:
-        output = build_refresh_plan(
-            slug=args.slug,
-            registry_path=args.registry,
-            plan_path=args.plan,
-            use_remote=not args.no_remote,
-            execute=args.execute,
-            confirmation_token=args.confirm_token,
-        )
+    try:
+        if args.all:
+            output = build_all_refresh_plans(
+                registry_path=args.registry,
+                plan_path=args.plan,
+                use_remote=not args.no_remote,
+                execute=args.execute,
+                confirmation_token=args.confirm_token,
+                year=args.year,
+            )
+        else:
+            output = build_refresh_plan(
+                slug=args.slug,
+                registry_path=args.registry,
+                plan_path=args.plan,
+                use_remote=not args.no_remote,
+                execute=args.execute,
+                confirmation_token=args.confirm_token,
+                year=args.year,
+            )
+    except MawaqitDataError as error:
+        print(f"Refresh stopped: {error}", file=sys.stderr)
+        return 1
     print(json.dumps(output, indent=2))
     if args.execute:
         print("Live refresh completed.")

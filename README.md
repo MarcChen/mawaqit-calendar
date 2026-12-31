@@ -46,7 +46,13 @@ uv run python -m scripts.refresh_prayer_times --all --no-remote \
   --execute --confirmation REFRESH-ALL
 ```
 
-The refresh workflow runs once per year, on January 1. It is dry-run by default. To enable live scheduled writes, set the `ENABLE_CALENDAR_WRITES` repository variable to `true` and provide the `GOOGLE_TOKEN_JSON` repository secret. A maintainer can also run it manually with `execute=true` and confirmation `REFRESH-ALL`.
+The scraper opens the mosque page in headless Chromium, because Mawaqit now builds its yearly calendar in the browser. Install the browser once with `uv run playwright install chromium`.
+
+Mawaqit does not say which year its calendar covers, so the refresh compares the calendar's clock changes with the real ones for the target year (the current year, or `--year`). If they differ, or the timezone has no clock changes, the refresh stops with an error before writing any file or contacting Google Calendar. This confirms that the clock changes match the year; it cannot confirm that the mosque has reviewed its times for that year.
+
+The refresh workflow runs once per year, on January 1. It first verifies that Mawaqit has published the new year, without using Google. If that fails, the run fails and nothing is published; start it again manually once Mawaqit has updated. If it passes, the run publishes to Google Calendar only when the `ENABLE_CALENDAR_WRITES` repository variable is `true` and the `GOOGLE_TOKEN_JSON` repository secret is set. Manual runs only verify, unless started with `execute=true` and confirmation `REFRESH-ALL`.
+
+GitHub disables scheduled workflows in public repositories after 60 days without activity. Before each January, check that the workflow is still enabled, or run `gh workflow enable refresh-calendars.yml`.
 
 If Google returns `invalid_grant`, reauthorize locally:
 

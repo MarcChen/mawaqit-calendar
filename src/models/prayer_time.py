@@ -152,14 +152,13 @@ class PrayerTime(BaseModel):
 
     @classmethod
     def from_calendar_data(
-        cls, calendar_data: list[dict[str, list[str]]]
+        cls, calendar_data: list[dict[str, list[str]]], year: int
     ) -> "PrayerTime":
-        current_year = datetime.now().year
         months = []
 
         for month_idx, month_data in enumerate(calendar_data, start=1):
             # Validate days in month
-            days_in_month = monthrange(current_year, month_idx)[1]
+            days_in_month = monthrange(year, month_idx)[1]
             filtered_month_data = {}
 
             for day_str, times in month_data.items():
@@ -168,15 +167,15 @@ class PrayerTime(BaseModel):
                     filtered_month_data[day_str] = times
                 else:
                     logging.debug(
-                        f"Skipping invalid day {day} for month {month_idx} and year {current_year}"  # noqa E501
+                        f"Skipping invalid day {day} for month {month_idx} and year {year}"  # noqa E501
                     )
 
             monthly_prayers = MonthlyPrayerTimes.from_month_dict(
-                filtered_month_data, current_year, month_idx
+                filtered_month_data, year, month_idx
             )
             months.append(monthly_prayers)
 
-        return cls(year=current_year, months=months)
+        return cls(year=year, months=months)
 
     @classmethod
     def from_monthly_data(cls, months: list[MonthlyPrayerTimes]) -> "PrayerTime":
@@ -239,7 +238,7 @@ class PrayerTime(BaseModel):
 if __name__ == "__main__":
     from tests.utils.data import calendar_data
 
-    prayer_time = PrayerTime.from_calendar_data(calendar_data)
+    prayer_time = PrayerTime.from_calendar_data(calendar_data, year=2025)
 
     # Test the model
     print("Prayer times model created successfully!")

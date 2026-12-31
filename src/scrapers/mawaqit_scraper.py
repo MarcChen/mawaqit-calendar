@@ -1,155 +1,94 @@
-import json
-import re
+from collections.abc import Mapping
 from datetime import datetime
+from typing import Any
 from zoneinfo import ZoneInfo
+
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import sync_playwright
 
 from src.models.mosque import Mosque, MosqueMetadata
 from src.models.prayer_time import PrayerTime
 from src.scrapers.base_scraper import BaseScraper
+from src.scrapers.calendar_validation import MawaqitDataError, validate_calendar_year
+
+CONF_DATA_READY = (
+    "() => typeof confData !== 'undefined' && Array.isArray(confData?.calendar)"
+)
 
 
 class MawaqitScraper(BaseScraper):
-    def __init__(self, delay_range: tuple = (1, 3), timeout: int = 30):
-        super().__init__(delay_range, timeout)
+    def extract_conf_data(self, url: str) -> dict[str, Any]:
+        """Load the mosque page in headless Chromium and read its confData object.
 
-    def extract_conf_data(self, url: str) -> dict | None:
-        """Extract confData from the mosque page"""
+        The HTML no longer contains confData; the page's own scripts create it.
+        """
+        self.logger.info("Loading %s", url)
+        self._random_delay()
+        timeout_ms = self.timeout * 1000
         try:
-            soup = self.get_and_parse(url)
-            if not soup:
-                return None
+            with sync_playwright() as playwright:
+                browser = playwright.chromium.launch()
+                try:
+                    page = browser.new_page()
+                    page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+                    page.wait_for_function(CONF_DATA_READY, timeout=timeout_ms)
+                    return page.evaluate("() => confData")
+                finally:
+                    browser.close()
+        except PlaywrightError as error:
+            raise MawaqitDataError(
+                f"Could not read confData from {url}: {error}"
+            ) from error
 
-            for script in soup.find_all("script"):
-                if script.string and "confData" in script.string:
-                    # Extract the confData object
-                    match = re.search(
-                        r"(?:var|let)\s+confData\s*=\s*({.*?});",
-                        script.string,
-                        re.DOTALL,
-                    )
-                    if match:
-                        json_str = match.group(1)
-                        # Fix trailing commas and other JSON issues
-                        json_str = re.sub(r",\s*([}\]])", r"\1", json_str)
-                        try:
-                            return json.loads(json_str)
-                        except json.JSONDecodeError as e:
-                            self.logger.error(f"JSON decode error: {e}")
-                            continue
-
-            self.logger.warning(f"No confData found in {url}")
-            return None
-
-        except Exception as e:
-            self.logger.error(f"Error extracting data from {url}: {e}")
-            return None
-
-    def create_mosque_metadata(self, conf_data: dict) -> MosqueMetadata:
-        """Create MosqueMetadata from confData"""
+    def create_mosque_metadata(self, data: Mapping[str, Any]) -> MosqueMetadata:
+        """Create MosqueMetadata from a registry entry."""
         return MosqueMetadata(
-            parking=conf_data.get("parking"),
-            ablutions=conf_data.get("ablutions"),
-            ramadanMeal=conf_data.get("ramadanMeal"),
-            otherInfo=conf_data.get("otherInfo"),
-            womenSpace=conf_data.get("womenSpace"),
-            janazaPrayer=conf_data.get("janazaPrayer"),
-            aidPrayer=conf_data.get("aidPrayer"),
-            adultCourses=conf_data.get("adultCourses"),
-            childrenCourses=conf_data.get("childrenCourses"),
-            handicapAccessibility=conf_data.get("handicapAccessibility"),
-            paymentWebsite=conf_data.get("paymentWebsite"),
-            countryCode=conf_data.get("countryCode"),
-            timezone=conf_data.get("timezone"),
-            image=conf_data.get("image"),
-            interiorPicture=conf_data.get("interiorPicture"),
-            exteriorPicture=conf_data.get("exteriorPicture"),
-            shuruq=conf_data.get("shuruq"),
+            parking=data.get("parking"),
+            ablutions=data.get("ablutions"),
+            ramadanMeal=data.get("ramadanMeal"),
+            otherInfo=data.get("otherInfo"),
+            womenSpace=data.get("womenSpace"),
+            janazaPrayer=data.get("janazaPrayer"),
+            aidPrayer=data.get("aidPrayer"),
+            adultCourses=data.get("adultCourses"),
+            childrenCourses=data.get("childrenCourses"),
+            handicapAccessibility=data.get("handicapAccessibility"),
+            paymentWebsite=data.get("paymentWebsite"),
+            countryCode=data.get("countryCode"),
+            timezone=data.get("timezone"),
+            image=data.get("image"),
+            interiorPicture=data.get("interiorPicture"),
+            exteriorPicture=data.get("exteriorPicture"),
+            shuruq=data.get("shuruq"),
         )
 
-    def create_prayer_time(self, conf_data: dict) -> PrayerTime | None:
-        """Create PrayerTime from confData"""
-        try:
-            # Extract prayer times data
-            calendar_data = conf_data.get("calendar", [])
-
-            return PrayerTime.from_calendar_data(calendar_data)
-        except Exception as e:
-            self.logger.error(f"Error creating PrayerTime: {e}")
-            return None
-
-    def scrape(self, url: str) -> Mosque | None:
-        """
-        Main scraping method - implementation of abstract method from BaseScraper
+    def scrape(self, registry_entry: Mapping[str, Any], year: int) -> Mosque:
+        """Scrape one mosque's prayer times for the given year.
 
         Args:
-            url: Mawaqit mosque URL to scrape
+            registry_entry: Mosque details from the registry. confData no longer
+                includes the name, location or timezone.
+            year: Year the calendar must match.
 
-        Returns:
-            Mosque object or None if failed
+        Raises:
+            MawaqitDataError: If the data is missing, incomplete or for another year.
         """
-        self.logger.debug(f"Starting to scrape mosque from: {url}")
+        timezone = ZoneInfo(registry_entry["timezone"])
 
-        conf_data = self.extract_conf_data(url)
-        if not conf_data:
-            self.logger.error("Failed to extract confData")
-            return None
+        calendar = self.extract_conf_data(registry_entry["url"])["calendar"]
+        validate_calendar_year(calendar, year, timezone)
 
-        try:
-            metadata = self.create_mosque_metadata(conf_data)
-
-            prayer_time = self.create_prayer_time(conf_data)
-
-            mosque = Mosque(
-                latitude=conf_data.get("latitude"),
-                longitude=conf_data.get("longitude"),
-                name=conf_data.get("name"),
-                url=conf_data.get("url"),
-                label=conf_data.get("label"),
-                logo=conf_data.get("logo"),
-                site=conf_data.get("site"),
-                association=conf_data.get("association"),
-                steamUrl=conf_data.get("streamUrl"),
-                scrapedAt=datetime.now(ZoneInfo("Europe/Paris")),
-                prayerTime=prayer_time,
-                metadata=metadata,
-            )
-
-            self.logger.debug(f"Successfully created Mosque object for: {mosque.name}")
-            return mosque
-
-        except Exception as e:
-            self.logger.error(f"Error creating Mosque object: {e}")
-            return None
-
-
-def main():
-    """Test the scraper"""
-    import logging
-
-    # Configure logging
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    )
-
-    with MawaqitScraper() as scraper:
-        url = "https://mawaqit.net/fr/grande-mosquee-de-paris"
-
-        mosque = scraper.scrape(url)
-        if mosque:
-            print("Successfully scraped mosque:")
-            print(f"Name: {mosque.name}")
-            print(f"Location: {mosque.latitude}, {mosque.longitude}")
-            print(f"URL: {mosque.url}")
-            print(f"Association: {mosque.association}")
-            print(f"Site: {mosque.site}")
-            print(f"Timezone: {mosque.metadata.timezone if mosque.metadata else 'N/A'}")
-            print(f"Prayer times available: {mosque.prayer_time is not None}")
-            print(f"Year of prayer times: {mosque.year if mosque.year else 'N/A'}")
-            print(f"id: {mosque.id}")
-            print(f"Prayer times example {mosque.prayer_time.get_prayer_time(1, 1)}")
-            mosque.save()
-
-
-if __name__ == "__main__":
-    main()
+        return Mosque(
+            latitude=registry_entry["latitude"],
+            longitude=registry_entry["longitude"],
+            name=registry_entry["name"],
+            url=registry_entry["url"],
+            label=registry_entry.get("label"),
+            logo=registry_entry.get("logo"),
+            site=registry_entry.get("site"),
+            association=registry_entry.get("association"),
+            steamUrl=registry_entry.get("steamUrl"),
+            scrapedAt=datetime.now(timezone),
+            prayerTime=PrayerTime.from_calendar_data(calendar, year),
+            metadata=self.create_mosque_metadata(registry_entry),
+        )

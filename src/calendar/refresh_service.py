@@ -2,6 +2,7 @@ import json
 from datetime import UTC, date, datetime, time
 from pathlib import Path
 from urllib.parse import unquote, urlparse
+from zoneinfo import ZoneInfo
 
 from icalendar import Calendar, Event
 
@@ -49,6 +50,8 @@ def _load_registry_entry(path: Path, slug: str) -> dict[str, str]:
 
     if not calendar_id_from_public_ics_url(calendar_url):
         raise ValueError(f"Could not parse the calendar ID for {slug}")
+    if not metadata.get("timezone"):
+        raise ValueError(f"Mosque has no timezone: {slug}")
     return metadata
 
 
@@ -115,6 +118,7 @@ def build_refresh_plan(
     use_remote: bool = True,
     execute: bool = False,
     confirmation_token: str = "",
+    year: int | None = None,
 ) -> dict[str, str | int | list[str]]:
     if execute and not use_remote:
         raise ValueError("Live refresh requires remote event inspection.")
@@ -127,10 +131,10 @@ def build_refresh_plan(
     if not calendar_id:
         raise ValueError(f"Could not parse the calendar ID for {slug}")
 
+    if year is None:
+        year = datetime.now(ZoneInfo(metadata["timezone"])).year
     with MawaqitScraper() as scraper:
-        mosque = scraper.scrape(metadata["url"])
-    if mosque is None or mosque.prayer_time is None:
-        raise RuntimeError(f"Mawaqit returned no prayer times for {slug}")
+        mosque = scraper.scrape(metadata, year)
     window = source_year_window(mosque.year)
 
     generator = generate_prayer_calendar(mosque)
@@ -186,6 +190,7 @@ def build_all_refresh_plans(
     use_remote: bool,
     execute: bool,
     confirmation_token: str,
+    year: int | None = None,
 ) -> list[dict[str, str | int | list[str]]]:
     if execute and confirmation_token != "REFRESH-ALL":
         raise PermissionError("Expected confirmation token: REFRESH-ALL")
@@ -202,6 +207,7 @@ def build_all_refresh_plans(
             use_remote=use_remote,
             execute=execute,
             confirmation_token=f"REFRESH-{slug}" if execute else "",
+            year=year,
         )
         for slug in slugs
     ]
