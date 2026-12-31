@@ -2,25 +2,16 @@ name: Refresh prayer calendars
 
 on:
   schedule:
-    # Mid-December, so January is filled before the new year starts.
-    - cron: "17 3 14 12 *"
+    - cron: "17 3 1 1 *"
   workflow_dispatch:
     inputs:
-      mode:
-        description: "january-fill (what the schedule runs) or mawaqit-refresh"
-        required: false
-        default: january-fill
-        type: choice
-        options:
-          - january-fill
-          - mawaqit-refresh
       execute:
-        description: "Write to Google Calendar (otherwise dry run)"
+        description: "Run the live Google Calendar replacement"
         required: false
         default: false
         type: boolean
       confirmation:
-        description: "Required for live execution: FILL-JANUARY or REFRESH-ALL"
+        description: "Required for live execution: REFRESH-ALL"
         required: false
         default: ""
         type: string
@@ -50,41 +41,35 @@ jobs:
       - name: Install dependencies
         run: uv sync --extra test
 
-      - name: Run calendar job
+      - name: Run calendar refresh
         env:
           GOOGLE_TOKEN_JSON: ${{ secrets.GOOGLE_TOKEN_JSON }}
           ENABLE_CALENDAR_WRITES: ${{ vars.ENABLE_CALENDAR_WRITES }}
-          MODE: ${{ inputs.mode || 'january-fill' }}
-          EXECUTE: ${{ inputs.execute }}
-          CONFIRMATION: ${{ inputs.confirmation }}
         run: |
           set -euo pipefail
-          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
-            EXECUTE="$ENABLE_CALENDAR_WRITES"
-            CONFIRMATION="FILL-JANUARY"
+          execute_refresh="false"
+          confirmation="REFRESH-ALL"
+
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "${{ inputs.execute }}" = "true" ]; then
+            execute_refresh="true"
+            confirmation="${{ inputs.confirmation }}"
           fi
 
-          args=()
-          if [ "$EXECUTE" = "true" ]; then
-            args=(--execute --confirm-token "$CONFIRMATION")
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$ENABLE_CALENDAR_WRITES" = "true" ]; then
+            execute_refresh="true"
           fi
 
-          # The January fill reads its source from Google, even in a dry run.
-          if [ "$MODE" = "january-fill" ] || [ "$EXECUTE" = "true" ]; then
+          if [ "$execute_refresh" = "true" ]; then
             if [ -z "$GOOGLE_TOKEN_JSON" ]; then
-              echo "GOOGLE_TOKEN_JSON is required." >&2
+              echo "GOOGLE_TOKEN_JSON is required for live refresh." >&2
               exit 1
             fi
-            (umask 077 && printf '%s' "$GOOGLE_TOKEN_JSON" > token.json)
-          fi
-
-          if [ "$MODE" = "january-fill" ]; then
-            uv run --no-sync python -m scripts.fill_provisional_january "${args[@]}"
+            printf '%s' "$GOOGLE_TOKEN_JSON" > token.json
+            chmod 600 token.json
+            uv run --no-sync python -m scripts.refresh_prayer_times \
+              --all --execute --confirm-token "$confirmation"
           else
-            if [ "$EXECUTE" != "true" ]; then
-              args=(--no-remote)
-            fi
-            uv run --no-sync python -m scripts.refresh_prayer_times --all "${args[@]}"
+            uv run --no-sync python -m scripts.refresh_prayer_times --all --no-remote
           fi
 
       - name: Remove local credentials
