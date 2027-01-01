@@ -19,6 +19,7 @@ def test_load_registry_entry_returns_metadata_and_calendar_id(tmp_path):
             {
                 "mosque": {
                     "url": "https://mawaqit.net/fr/mosque",
+                    "timezone": "Europe/Paris",
                     "calendarUrl": (
                         "https://calendar.google.com/calendar/ical/"
                         "calendar-id%40group.calendar.google.com/public/basic.ics"

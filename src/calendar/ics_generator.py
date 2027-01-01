@@ -276,27 +276,3 @@ def generate_prayer_calendar(
     generator = ICSGenerator(calendar_config=calendar_config, mosque=mosque)
 
     return generator
-
-
-# Example usage
-def main():
-    import logging
-
-    from src.scrapers.mawaqit_scraper import MawaqitScraper
-
-    logging.basicConfig(level=logging.INFO)
-
-    with MawaqitScraper() as scraper:
-        mosque = scraper.scrape("https://mawaqit.net/fr/grande-mosquee-de-paris")
-
-        if mosque:
-            generator = generate_prayer_calendar(
-                mosque=mosque, output_file="grande_mosquee_paris.ics"
-            )
-
-            generator.save_calendar()
-            print("Calendar generated for all available prayer time data")
-
-
-if __name__ == "__main__":
-    main()
