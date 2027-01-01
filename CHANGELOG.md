@@ -73,3 +73,25 @@ This pull request introduces Google Calendar integration for mosque prayer times
 - Merged PR #5 by @MarcChen: feat: added more data
 
 
+## [0.5.0] - 2027-01-01
+- Merged PR #7 by @MarcChen: feat: read Mawaqit calendars with Playwright and verify the year
+Mawaqit no longer puts `confData` in the page HTML, so the yearly refresh could not read any prayer times. This makes it work again and stops it from publishing the wrong year.
+
+**Changes**
+- Load the mosque page in headless Chromium with Playwright and read `confData` there.
+- Take the mosque name, location and timezone from the registry, because `confData` no longer has them.
+- Reject a calendar whose clock changes do not match the target year, or that has missing days or invalid times. Add a `--year` option (default: the current year).
+- On January 1, the workflow first verifies the year without using Google, then publishes if `ENABLE_CALENDAR_WRITES` is `true`. If Mawaqit still shows the old year, the run fails and must be restarted manually later.
+- Pin Python 3.13 in the workflow.
+
+The provisional January fill was added and then reverted on this branch, so it is not part of the result.
+
+**Testing**
+- 116 tests pass.
+- Live dry runs against Mawaqit on December 31, 2026: 2026 accepted (2,190 events), 2027 refused.
+
+**Limit**
+- The check confirms the clock-change dates, not that the mosque has reviewed its times for that year.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
